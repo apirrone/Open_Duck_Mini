@@ -1,7 +1,7 @@
 # 對話時讓頭出力、聽聲轉頭只在對話中、設定頁誠實顯示（2026-11-28 深夜）
 
 - 分支：`claude/duck-head-auto-engage`（從 v2 `bdd912e` 開出）
-- **驗證層級：單元測試（mock 身體、舵機控制台的模擬匯流排）＋開發機上的 mock 端到端＋Pi 唯讀查詢與部署後回讀**。
+- **驗證層級：單元測試（mock 身體、舵機控制台的模擬匯流排）＋開發機上的 mock 端到端＋Pi 唯讀查詢與部署後回讀**。（11-29 已部署到 Pi，開關關著；實機出力的試驗見之後的紀錄）
   **實機沒有驗證**：使用者睡了，整晚無人看顧，規定是任何舵機都不出力、不 engage、不出聲、不重開 Pi。
 - 設計：[ADR-0014 補充 §A～§D](../adr/ADR-0014-duckd-head-direct-and-single-process.md#補充2026-11-28對話時讓頭出力聽聲轉頭只在對話中)
 
@@ -69,7 +69,7 @@ cd nous_duck/robot/settings && ../duckd/.venv/bin/python -m pytest tests -q   # 
 
 這只證明 mock 上的流程通了：mock 身體不是真的舵機，mock hub 也不是真的 Nous。
 
-## 5. 部署到 Pi：沒有部署
+## 5. 部署到 Pi：11-28 晚上沒部署成，11-29 早上部署了（§5.1）
 
 23:03 開始部署時 Pi 已經連不到：`duck-pi4.local` 解析不到，區網裡也找不到它（`192.168.1.112` 是另一台機器，主機金鑰不同；`192.168.1.53` host is down）。可能是使用者睡前把鴨子關機了，或 Pi 斷了網路。`deploy_duckd.sh` 卡在第一個 ssh（檢查 venv），**還沒停 duckd、沒複製任何檔案**，已手動中止。
 
@@ -82,6 +82,30 @@ ssh duck-pi4 'sudo systemctl start duckd'
 ```
 
 部署後要回讀確認：duckd `engaged: false`、`auto_engage.state: off`、`fuser /dev/ttyACM0` 沒有 duckd、`applied/duckd.json` 有 `inactive`。
+
+### 5.1 11-29 早上部署（v2 `2e886b1`，PR #69 合併後）
+
+使用者早上把 Pi 開機（10:38 左右）後部署。**開關維持預設關，沒有舵機出力、沒有 engage。**
+
+部署前（10:40）：duckd `engaged: false`、`mode: limp`；`fuser /dev/ttyACM0` 沒有人占著。
+
+```bash
+bash nous_duck/robot/deploy/pi4/deploy_duckd.sh duck-pi4             # 停 duckd → 複製 → 不啟動
+bash nous_duck/robot/deploy/pi4/deploy_settings.sh --start duck-pi4  # 會 restart duck-settings（10:40:46 重新啟動）
+ssh duck-pi4 'sudo systemctl start duckd'
+```
+
+部署後回讀（10:41～10:43）：
+
+| 查什麼 | 結果 |
+|---|---|
+| duckd | active、enabled；`connected: true`、`engaged: false`、`mode: limp` |
+| `auto_engage` | `state: off`，engages／releases／failures 都是 0 |
+| `/dev/ttyACM0` | 沒有任何程式占著（duckd 沒打開匯流排） |
+| `applied/duckd.json` | `features.head_auto_engage: false`；`inactive` 有四項 |
+| 設定頁 `/api/state` | 「對話時讓頭出力」值 false、「已生效」；聽聲轉頭、具名動作、對話時的頭部小動作、說話時跟著音量點頭四項都是 `inactive`：「已讀到，但現在不會動：頭部沒有出力：duckd 沒有接手頭部（「對話時讓頭出力」關著），這些現在不會動」 |
+| Pi | 45.2°C、`throttled=0x0` |
+| `wake` | received 0（整合線說麥克風開機後又沒聲音，要拔插；這不是 duckd 的問題） |
 
 ## 6. 沒有驗證的
 
